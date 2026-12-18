@@ -27,6 +27,7 @@ data/pending_checkouts.json.tmp
 # IDE
 .vscode/
 .idea/
+.codex/
 *.swp
 *.swo
 

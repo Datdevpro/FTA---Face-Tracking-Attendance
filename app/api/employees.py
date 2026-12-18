@@ -3,9 +3,11 @@ Employee management API endpoints.
 """
 
 import math
+import random
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -21,6 +23,31 @@ from app.schemas.employee import (
 )
 
 router = APIRouter(prefix="/api/employees", tags=["Employees"])
+
+
+def _create_employee_with_random_code(db: Session, values: dict) -> Employee:
+    """Allocate a free LYD000–LYD099 code, retrying concurrent collisions."""
+    codes = [f"LYD{number:03d}" for number in range(100)]
+    used = {
+        code for (code,) in db.query(Employee.employee_code)
+        .filter(Employee.employee_code.in_(codes)).all()
+    }
+    available = [code for code in codes if code not in used]
+    random.SystemRandom().shuffle(available)
+    for code in available:
+        try:
+            with db.begin_nested():
+                employee = Employee(employee_code=code, **values)
+                db.add(employee)
+                db.flush()
+            return employee
+        except IntegrityError:
+            if not db.query(Employee.id).filter(Employee.employee_code == code).first():
+                raise
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Đã sử dụng hết mã nhân viên từ LYD000 đến LYD099.",
+    )
 
 
 def _employee_to_response(employee: Employee, db: Session) -> EmployeeResponse:
@@ -112,18 +139,6 @@ def create_employee(
     current_user=Depends(get_current_user),
 ):
     """Create a new employee."""
-    # Check unique employee_code
-    existing = (
-        db.query(Employee)
-        .filter(Employee.employee_code == data.employee_code)
-        .first()
-    )
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Employee code '{data.employee_code}' already exists",
-        )
-
     # Check unique email if provided
     if data.email:
         email_exists = (
@@ -141,9 +156,7 @@ def create_employee(
         greetings.render(template or greetings.DEFAULT_TEMPLATE, data.full_name)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    employee = Employee(**values)
-    db.add(employee)
-    db.flush()
+    employee = _create_employee_with_random_code(db, values)
     greetings.configure(db, employee, template, voice)
     db.commit()
     db.refresh(employee)

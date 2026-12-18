@@ -68,8 +68,8 @@
                     <input type="hidden" id="empId">
                     <div class="grid-2">
                         <div class="form-group">
-                            <label class="form-label">Mã nhân viên *</label>
-                            <input type="text" class="form-input" id="empCode" required placeholder="VD: NV001">
+                            <label class="form-label" for="empCode">Mã nhân viên</label>
+                            <input type="text" class="form-input" id="empCode" readonly placeholder="Tự động tạo khi lưu (LYD000–LYD099)">
                         </div>
                         <div class="form-group">
                             <label class="form-label">Họ và tên *</label>
@@ -389,7 +389,6 @@
             const data = {
                 welcome_template: document.getElementById('empWelcome').value,
                 welcome_voice: document.getElementById('empVoice').value || null,
-                employee_code: document.getElementById('empCode').value,
                 full_name: document.getElementById('empName').value,
                 email: document.getElementById('empEmail').value || null,
                 phone: document.getElementById('empPhone').value || null,
@@ -400,9 +399,13 @@
                 joined_date: document.getElementById('empJoinDate').value || null,
             };
 
+            if (id) data.employee_code = document.getElementById('empCode').value;
+
             try {
                 const saved = id ? await api.updateEmployee(id, data) : await api.createEmployee(data);
                 document.getElementById('empId').value = saved.id;
+                document.getElementById('empCode').value = saved.employee_code;
+                document.getElementById('empCode').readOnly = false;
                 editingEmployeeId = saved.id;
                 toast.success('Thành công', 'Đã lưu. Âm thanh câu chào đang được chuẩn bị.');
                 updateWelcomeStatus(saved);
@@ -661,7 +664,7 @@
             editingEmployeeId = null;
             document.getElementById('modalTitle').textContent = 'Thêm nhân viên';
             document.getElementById('empId').value = '';
-            document.getElementById('empCode').readOnly = false;
+            document.getElementById('empCode').readOnly = true;
             document.getElementById('employeeForm').reset();
             clearTimeout(welcomePoll);
             updateWelcomeStatus({welcome_status: 'pending'});

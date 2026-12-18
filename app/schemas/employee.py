@@ -10,7 +10,6 @@ from datetime import date, datetime
 class EmployeeCreate(BaseModel):
     welcome_template: Optional[str] = Field(default=None, min_length=1, max_length=300)
     welcome_voice: Optional[str] = Field(default=None, min_length=1, max_length=80)
-    employee_code: str
     full_name: str
     email: Optional[EmailStr] = None
     phone: Optional[str] = None
