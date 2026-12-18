@@ -1,0 +1,5 @@
+cat /etc/nv_tegra_release
+nvcc --version 2>/dev/null || ls -la /usr/local/cuda*
+.venv-jetson/bin/python -m pip list | grep -i onnx
+.venv-jetson/bin/python -c "import onnxruntime as ort; print('version:', ort.__version__, 'providers:', ort.get_available_providers())"
+curl -s http://127.0.0.1:1900/api/health; echo
