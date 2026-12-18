@@ -156,3 +156,12 @@ def test_recognition_reads_updated_name_without_restarting_backend(database, mon
     info = camera_stream._get_employee_info(employee_id)
     assert info["name"] == "New Name"
     assert "New Name" in info["welcome_text"]
+
+
+@pytest.mark.asyncio
+async def test_prepare_existing_skips_when_tts_provider_is_not_vieneu(monkeypatch):
+    monkeypatch.setattr(greetings.settings, "TTS_PROVIDER", "edge")
+    sleep = AsyncMock()
+    monkeypatch.setattr(greetings.asyncio, "sleep", sleep)
+    await greetings.prepare_existing()
+    sleep.assert_not_awaited()

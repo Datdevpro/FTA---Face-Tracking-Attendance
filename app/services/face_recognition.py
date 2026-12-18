@@ -41,7 +41,10 @@ def _prepare_cuda_dll_search_path(ort):
     """Make CUDA/cuDNN DLLs discoverable for ONNX Runtime on Windows."""
     if not hasattr(os, "add_dll_directory"):
         if hasattr(ort, "preload_dlls"):
-            ort.preload_dlls()
+            try:
+                ort.preload_dlls()
+            except Exception as exc:
+                logger.debug(f"Skipping ort.preload_dlls() on non-Windows: {exc}")
         return
 
     candidate_dirs = []

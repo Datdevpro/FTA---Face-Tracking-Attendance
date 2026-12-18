@@ -1,78 +1,120 @@
-# Cài và chạy FTA trực tiếp trên Jetson Nano ARM64
+# Cài và chạy FTA trực tiếp trên Jetson ARM64 (Orin Nano Super / Jetson Nano)
 
-Quy trình này chạy bằng Python virtualenv trên Jetson, không dùng Docker. Script sử dụng Python 3.10, ONNX Runtime CPU và file `.env` ở thư mục gốc của source.
+Quy trình này chạy trực tiếp bằng Python virtualenv trên Jetson ARM64, không dùng Docker.
+Script hỗ trợ **Jetson Orin Nano Super Dev Kit (JetPack 6.x / Ubuntu 22.04 / CUDA 12.6)** lẫn các máy Jetson ARM64 chạy Debian/Ubuntu (glibc >= 2.27), cho phép chuyển linh hoạt giữa **GPU (CUDA)** và **CPU**.
+
+Giai đoạn hiện tại tập trung vào **nhận diện khuôn mặt và chấm công**: mặc định script tắt phát âm thanh qua loa camera (`CAMERA_AUDIO_ENABLED=false`) và bỏ qua VieNeu (`TTS_PROVIDER=edge`), đồng thời cài sẵn `ffmpeg` và thử tải sẵn `go2rtc` ARM64 để thuận tiện bật loa camera ở giai đoạn sau.
 
 ## Cài đặt
 
-Chép toàn bộ source lên Jetson, kể cả `.env.example`. Không cần chép virtualenv từ Windows. Mở terminal tại thư mục FTA và chạy bằng tài khoản thường:
+Khuyến nghị dùng `git clone` trực tiếp trên Jetson để giữ đúng ký tự xuống dòng LF cho các script `.sh`:
 
 ```bash
+git clone https://github.com/Datdevpro/FTA---Face-Tracking-Attendance.git FTA
+cd FTA
 bash setup-fta-jetson.sh
 ```
 
-Script sẽ yêu cầu mật khẩu sudo khi cài gói hệ thống. Không thêm `sudo` trước lệnh setup. Để cài xong và khởi động ngay trong terminal:
+> Nếu bạn chép thư mục từ Windows qua USB/SCP thay vì `git clone`, không cần chép `venv/`, `.venv-vieneu/` hay `.jetson-build/`. Nếu gặp lỗi `\r`, chạy:
+> `sed -i 's/\r$//' setup-fta-jetson.sh start-fta-jetson.sh`
+
+Script sẽ yêu cầu mật khẩu `sudo` khi cài gói hệ thống. Không thêm `sudo` trước `bash setup-fta-jetson.sh`.
+
+### Tùy chọn CPU / GPU khi cài đặt
 
 ```bash
+# Mặc định (--provider auto): tự thử cài onnxruntime-gpu cho JetPack 6 (CUDA 12.x),
+# nếu không tương thích hoặc không tải được sẽ tự động fallback về CPU an toàn.
+bash setup-fta-jetson.sh
+
+# Ép dùng chế độ GPU (nếu không cài được sẽ cảnh báo rõ và fallback CPU để không hỏng cài đặt)
+bash setup-fta-jetson.sh --provider gpu
+
+# Chỉ cài chế độ CPU
+bash setup-fta-jetson.sh --provider cpu
+
+# Cài xong khởi động ngay
 bash setup-fta-jetson.sh --start
 ```
 
-Script thực hiện:
+Các tùy chọn bổ sung:
 
-1. Kiểm tra Linux ARM64, hệ điều hành Debian/Ubuntu và glibc từ 2.27.
-2. Cài compiler, thư viện cần để build Python và công cụ camera.
-3. Dùng Python 3.10 có sẵn nếu phù hợp; nếu thiếu, tải source Python 3.10.21 từ Python.org và build riêng trong `.jetson-python/`. Python hệ thống của JetPack được giữ nguyên.
-4. Tạo `.venv-jetson/`, cài `requirements-jetson.txt`, build InsightFace và kiểm tra import.
-5. Tạo `.env` nếu chưa có. Nếu thay đổi cấu hình có sẵn, lưu bản sao `.env.before-jetson-*`; đặt hai provider về CPU, tắt DEBUG và thay JWT secret mẫu. Giữ camera, database, dữ liệu và các thiết lập khác.
-6. Kiểm tra kết nối database, khởi tạo bảng/dữ liệu mặc định nếu thiếu, tải và kiểm tra model nhận diện.
+- `--skip-go2rtc`: bỏ qua bước tải binary `go2rtc` ARM64.
+- `--enable-audio`: đặt `CAMERA_AUDIO_ENABLED=true` trong `.env` (dùng cho giai đoạn bật loa camera).
+- `FTA_ORT_GPU_INDEX_URL=...` hoặc `FTA_ORT_GPU_WHEEL=...`: chỉ định nguồn wheel `onnxruntime-gpu` tùy chỉnh nếu dùng phiên bản JetPack/CUDA khác mặc định (`https://pypi.jetson-ai-lab.io/jp6/cu126` hoặc `cu122`).
+- `FTA_BUILD_JOBS=2`: số luồng biên dịch song song (script tự chọn `2` nếu RAM >= 7 GB như Orin Nano Super, hoặc `1` với máy 4 GB).
 
-Lần đầu cần Internet và có thể mất nhiều thời gian để build Python/InsightFace. Mặc định dùng một luồng build để hạn chế RAM; có thể đặt `FTA_BUILD_JOBS=2` nếu máy đủ bộ nhớ. Nếu bị OOM, đóng ứng dụng nặng và cấu hình swap theo hệ điều hành rồi chạy lại. Script không tự thay đổi swap hoặc phân vùng.
+### Script thực hiện
 
-## Khởi động và dừng
+1. Kiểm tra Linux ARM64 (`aarch64`), Debian/Ubuntu, `glibc >= 2.27` và nhận diện phiên bản JetPack/CUDA (nếu có).
+2. Cài compiler, thư viện build Python, `ffmpeg`, `libglib2.0-0` và `v4l-utils`.
+3. Tái sử dụng Python 3.10 có sẵn của hệ thống (trên JetPack 6 / Ubuntu 22.04 có sẵn Python 3.10.12 nên không cần build Python). Chỉ tải và build Python 3.10.21 trong `.jetson-python/` khi máy thiếu Python 3.10 (ví dụ JetPack 4 cũ).
+4. Tạo `.venv-jetson/`, cài `requirements-jetson.txt` (giữ `numpy==1.26.4` tương thích InsightFace).
+5. Tùy theo `--provider`: giữ `onnxruntime` CPU hoặc thay bằng `onnxruntime-gpu` cho JetPack 6, sau đó chạy `pip check` và kiểm tra import thực tế.
+6. Thử tải và kiểm tra binary `go2rtc` (`go2rtc_linux_arm64`) vào `camera_test/go2rtc`. **Nếu không thể cài `go2rtc` trên ARM64** (mất mạng, bị chặn GitHub, binary không chạy được), script xuất cảnh báo `[WARNING]` rõ ràng và tiếp tục cài đặt FTA bình thường.
+7. Tạo hoặc cập nhật `.env` (tự sao lưu `.env.before-jetson-*` nếu thay đổi): tắt `DEBUG`, thay `JWT_SECRET_KEY` mẫu, đặt `FACE_ONNX_PROVIDER`, chuẩn hóa `CAMERA_AUDIO_FFMPEG_BIN=ffmpeg`, và đặt `CAMERA_AUDIO_ENABLED=false`, `TTS_PROVIDER=edge` cho giai đoạn nhận diện/chấm công.
+8. Kiểm tra database, chạy `scripts.init_db`, tải và kiểm tra model nhận diện InsightFace (`buffalo_l`).
+
+## Khởi động, chuyển đổi CPU / GPU và dừng
 
 ```bash
+# Chạy theo FACE_ONNX_PROVIDER đã lưu trong .env
 bash start-fta-jetson.sh
+
+# Ghi đè nhanh chế độ suy luận cho lần chạy hiện tại mà không cần sửa .env
+bash start-fta-jetson.sh --provider cuda   # hoặc --gpu
+bash start-fta-jetson.sh --provider cpu    # hoặc --cpu
+bash start-fta-jetson.sh --provider auto
 ```
 
-Giữ terminal mở trong lúc sử dụng. Nhấn Ctrl+C để dừng; chạy lại cùng lệnh để khởi động. Script không tạo dịch vụ tự chạy lúc boot.
+> Lưu ý: Để chạy chế độ `cuda`/`gpu`, môi trường `.venv-jetson` cần đã cài `onnxruntime-gpu` (bằng `bash setup-fta-jetson.sh --provider auto` hoặc `--provider gpu`). Khi đã cài `onnxruntime-gpu`, cả `CUDAExecutionProvider` và `CPUExecutionProvider` đều có sẵn nên bạn có thể chuyển qua lại giữa CPU và GPU ngay lúc khởi động.
 
-Mở `http://IP_JETSON:1900` từ máy cùng mạng. Xem IP bằng `hostname -I`. Nếu đổi `PORT` trong `.env`, dùng cổng tương ứng. Tài khoản mặc định khi database mới là `admin` / `admin123`; đổi mật khẩu qua API `/api/auth/change-password` trong `/docs` sau khi đăng nhập.
+Truy cập `http://IP_JETSON:1900` từ máy cùng mạng (`hostname -I` để xem IP). Tài khoản mặc định khi database mới là `admin` / `admin123`. Nhấn `Ctrl+C` để dừng server.
 
-Launcher dùng một Uvicorn worker, tắt reload, ép provider CPU và đặt múi giờ UTC+7 cho tiến trình. Có thể chọn múi giờ khác bằng biến `FTA_TIMEZONE`; ví dụ `FTA_TIMEZONE=UTC bash start-fta-jetson.sh`. Đồng hồ host vẫn cần chính xác. POSIX `UTC-7` nghĩa là UTC+07:00.
+Launcher dùng 1 Uvicorn worker, tắt reload, tự động thêm `/usr/local/cuda/lib64` vào `LD_LIBRARY_PATH` (nếu có), tự điều chỉnh `OMP_NUM_THREADS` / `OPENBLAS_NUM_THREADS` (mặc định 4 luồng trên máy >= 4 nhân như Orin Nano Super), và đặt múi giờ `Asia/Ho_Chi_Minh` (có thể đổi bằng `FTA_TIMEZONE=...`).
 
 ## Camera và cấu hình
 
-Sửa `.env` ở gốc repository, rồi dừng và khởi động lại ứng dụng. Không dùng file env trong `docker-ubuntu/` cho cách chạy này.
+Sửa `.env` ở thư mục gốc của repository rồi khởi động lại FTA:
 
 ```dotenv
 HOST=0.0.0.0
 PORT=1900
 DATABASE_URL=sqlite:///./data/fta.db
+
+# Camera Feed dropdown: Webcam = 0; điền URL RTSP nếu dùng camera IMOU
 CAMERA_SOURCE=0
+CAMERA_IMOU_ROTATE_RTSP=""
+CAMERA_IMOU_FIXED_RTSP=""
+
 CAMERA_WIDTH=640
 CAMERA_HEIGHT=480
 CAMERA_FPS=15
 STREAM_PREVIEW_FPS=10
-RECOGNITION_INTERVAL_FRAMES=8
+RECOGNITION_INTERVAL_FRAMES=5
 RECOGNITION_MAX_STALE_MS=1500
+
 FACE_MODEL_NAME=buffalo_l
-FACE_ONNX_PROVIDER=cpu
+# Linh hoạt: auto, cuda (GPU) hoặc cpu
+FACE_ONNX_PROVIDER=auto
+
+# Giai đoạn 1: chỉ nhận diện & chấm công (tắt loa camera và VieNeu)
+CAMERA_AUDIO_ENABLED=false
+CAMERA_AUDIO_FFMPEG_BIN=ffmpeg
+TTS_PROVIDER=edge
 ```
 
-Các thông số tốc độ trên là điểm khởi đầu cho Nano; script giữ lại thông số camera đang có. FPS cấu hình không phải tốc độ nhận diện cam kết.
+- **USB Webcam**: chạy `v4l2-ctl --list-devices` để xem thiết bị (`/dev/video0` tương ứng `CAMERA_SOURCE=0`). Nếu thiếu quyền thiết bị, chạy:
+  ```bash
+  sudo usermod -aG video "$USER"
+  ```
+  Sau đó đăng xuất và đăng nhập lại.
+- **Camera IP RTSP (IMOU)**: điền `CAMERA_IMOU_ROTATE_RTSP` và/hoặc `CAMERA_IMOU_FIXED_RTSP` trong `.env` để chọn ngay từ dropdown trên trang Camera Feed.
+- **Camera cáp dẹt CSI (MIPI CSI-2)**: bản `opencv-python-headless` từ PyPI không hỗ trợ trực tiếp Argus/GStreamer của Jetson.
 
-Với USB, chạy `v4l2-ctl --list-devices` để chọn thiết bị. `CAMERA_SOURCE=0` tương ứng camera index 0; nếu camera khác, đổi index hoặc dùng đường dẫn `/dev/videoN`. Nếu thiếu quyền thiết bị, thêm tài khoản vào nhóm video:
+## Kiểm tra hoạt động sau khi chạy
 
-```bash
-sudo usermod -aG video "$USER"
-```
-
-Đăng xuất và đăng nhập lại để quyền có hiệu lực. Không chạy toàn bộ ứng dụng bằng root chỉ để mở webcam.
-
-Với RTSP, đặt `CAMERA_SOURCE` thành URL thực tế. Camera CSI ribbon cần đường capture/driver tương ứng; bản OpenCV pip này không bảo đảm hỗ trợ Argus/GStreamer. Với `CAMERA_SOURCE=browser`, trình duyệt cần quyền webcam và secure context khi truy cập từ máy khác.
-
-## Kiểm tra hoạt động
-
-Trong terminal thứ hai, sau khi server báo khởi động xong:
+Mở terminal thứ hai trên Jetson:
 
 ```bash
 curl -fsS http://127.0.0.1:1900/api/health
@@ -81,40 +123,37 @@ sleep 3
 curl -fsS http://127.0.0.1:1900/api/camera/status
 ```
 
-Health cần có `face_model_loaded=true` và `face_provider_active=CPUExecutionProvider`. HTTP 200 hoặc `status=healthy` chưa bảo đảm model tải thành công. Camera chưa bật có thể báo `camera_connected=false`.
+Kiểm tra trong JSON trả về từ `/api/health`:
 
-Tạo nhân viên, đăng ký ảnh khuôn mặt, thử nhận diện và kiểm tra giờ chấm công trong báo cáo. Chưa có kiểm chứng chạy đầy đủ hoặc benchmark trên kit vật lý cho bộ cài này.
+- `face_model_loaded`: phải là `true`
+- `face_provider_active`: `CUDAExecutionProvider` (khi chạy GPU) hoặc `CPUExecutionProvider` (khi chạy CPU)
+- `face_using_gpu`: `true` (GPU) hoặc `false` (CPU)
 
-## Dữ liệu và xử lý lỗi
+Sau đó mở giao diện web, tạo nhân viên, đăng ký ảnh khuôn mặt, bật Camera Feed và kiểm tra bản ghi chấm công cùng báo cáo.
 
-Giữ lại `data/` và `.env` khi cập nhật source. Dừng ứng dụng trước khi sao lưu SQLite:
+## Bật loa camera với `go2rtc` cho giai đoạn sau
+
+Khi đã nghiệm thu xong giai đoạn nhận diện & chấm công và muốn bật giọng đọc qua loa camera IMOU:
+
+1. Kiểm tra `camera_test/go2rtc --version` (đã được `setup-fta-jetson.sh` tải sẵn nếu mạng cho phép; nếu chưa có, tải `go2rtc_linux_arm64` từ [AlexxIT/go2rtc Releases](https://github.com/AlexxIT/go2rtc/releases) vào `camera_test/go2rtc` và `chmod +x camera_test/go2rtc`).
+2. Tạo `camera_test/go2rtc.yaml` từ file mẫu `camera_test/go2rtc.yaml.example`, điền đúng URL RTSP ONVIF của camera IMOU (`ffmpeg: bin: "ffmpeg"`).
+3. Trong `.env`, đặt `CAMERA_AUDIO_ENABLED=true` và `CAMERA_AUDIO_FFMPEG_BIN=ffmpeg`.
+4. Khởi động lại bằng `bash start-fta-jetson.sh` — script sẽ tự gọi `scripts.start_go2rtc` để bật `camera_test/go2rtc` ở chế độ nền.
+
+## Sao lưu dữ liệu và xử lý lỗi
+
+Dừng FTA trước khi sao lưu `data/`:
 
 ```bash
 mkdir -p backups
 tar -czf "backups/fta-data-$(date +%Y%m%d-%H%M%S).tar.gz" data
 ```
 
-Lưu bản sao `.env` ở nơi riêng tư vì chứa thông tin truy cập. Với PostgreSQL có sẵn, script giữ URL và cài driver; cần backup database bằng công cụ PostgreSQL riêng. Script không cài PostgreSQL server.
-
-Model InsightFace nằm ở `data/models/models/buffalo_l/` với cấu hình mặc định. Giữ model khi cần chạy offline; giọng đọc edge-tts/gTTS vẫn cần Internet.
-
 | Lỗi | Cách xử lý |
 | --- | --- |
-| Python thiếu SSL khi build | Kiểm tra `libssl-dev` từ repository đúng phiên bản OS, cần OpenSSL 1.1.1 trở lên |
-| Không có wheel phù hợp | Kiểm tra ARM64, Python 3.10, glibc >= 2.27 và truy cập PyPI; dùng `requirements-jetson.txt` |
-| `.venv-jetson` không hợp lệ | Đổi tên thư mục đó để giữ bản cũ rồi chạy setup lại |
-| `bad interpreter` hoặc ký tự `\r` | Chuyển script sang LF bằng `sed -i 's/\r$//' setup-fta-jetson.sh start-fta-jetson.sh` |
-| Database kết nối lỗi | Kiểm tra URL trong `.env`, dịch vụ DB và quyền ghi thư mục dữ liệu |
-| Model tải lỗi | Kiểm tra mạng, dung lượng trống và đường dẫn model; xem lỗi trong terminal |
-| Cổng đang sử dụng | Dừng tiến trình FTA cũ hoặc đổi `PORT`; không chạy hai bản cùng dùng camera/database |
-| Chạy chậm hoặc thiếu RAM | Đóng ứng dụng nặng, giảm preview FPS, tăng khoảng cách nhận diện và đo lại độ trễ |
-
-Không cài `requirements.txt` gốc vào virtualenv này vì nó chứa ONNX Runtime GPU cho nền CUDA khác. GPU trên Nano cần bộ runtime riêng được kiểm chứng; đây là cấu hình CPU.
-
-## Cơ sở tương thích
-
-- [Python 3.10.21](https://www.python.org/downloads/release/python-31021/): bản Python dùng khi cần build riêng.
-- [ONNX Runtime 1.22.0](https://pypi.org/project/onnxruntime/1.22.0/): có wheel CPython 3.10 ARM64 cho glibc 2.27.
-- [FAISS CPU 1.11.0.post1](https://pypi.org/project/faiss-cpu/1.11.0.post1/): chọn bản post1 vì có wheel ARM64 glibc 2.27.
-
-Không nâng cấp glibc hoặc thay Python hệ thống để ép cài gói. Bộ cài kiểm tra import và tải model ngay trên Jetson để phát hiện lỗi binary/driver thực tế.
+| `bad interpreter` hoặc ký tự `\r` | Chuyển script sang LF: `sed -i 's/\r$//' setup-fta-jetson.sh start-fta-jetson.sh` |
+| Không cài được `onnxruntime-gpu` | Script tự fallback về CPU. Kiểm tra JetPack (`cat /etc/nv_tegra_release`), CUDA (`nvcc --version`), hoặc truyền `FTA_ORT_GPU_INDEX_URL` / `FTA_ORT_GPU_WHEEL` |
+| Cảnh báo không cài được `go2rtc` trên ARM64 | Không ảnh hưởng nhận diện/chấm công. Khi cần loa camera, tải thủ công `go2rtc_linux_arm64` vào `camera_test/go2rtc` và `chmod +x` |
+| Không mở được USB webcam | Chạy `sudo usermod -aG video "$USER"`, đăng xuất rồi đăng nhập lại; kiểm tra `v4l2-ctl --list-devices` |
+| Model tải lỗi | Kiểm tra kết nối Internet, dung lượng trống (`df -h`) và thư mục `data/models/models/buffalo_l/` |
+| Chạy chậm hoặc thiếu RAM | Thử chuyển sang GPU (`--provider cuda`), giảm `STREAM_PREVIEW_FPS` hoặc tăng `RECOGNITION_INTERVAL_FRAMES` |

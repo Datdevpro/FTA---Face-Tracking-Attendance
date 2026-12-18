@@ -35,8 +35,8 @@ RTSP_READ_TIMEOUT_MS=5000
 Thay URL mẫu bằng URL camera thực tế. Khởi động lại backend bằng
 `start-fta.bat` hoặc `start-fta.ps1`, sau đó mở trang giám sát và bắt đầu camera.
 
-Nếu dùng Docker, đặt các biến tương tự trong `docker-windows/.env` hoặc
-`docker-ubuntu/.env`, rồi tạo lại container để nhận cấu hình mới.
+Nếu dùng Docker trên Windows, đặt các biến tương tự trong `docker-windows/.env`,
+rồi tạo lại container để nhận cấu hình mới.
 
 ## Cách xử lý
 

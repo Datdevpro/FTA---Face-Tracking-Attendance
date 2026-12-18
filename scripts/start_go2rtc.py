@@ -1,6 +1,8 @@
-"""Start the local camera audio bridge once before launching FTA on Windows."""
+"""Start the local camera audio bridge once before launching FTA."""
 
 import json
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -24,6 +26,21 @@ def is_ready(api_url):
         return False
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _find_executable(directory: Path) -> Path | None:
+    if _is_windows():
+        candidate = directory / "go2rtc.exe"
+        return candidate if candidate.is_file() else None
+    local_bin = directory / "go2rtc"
+    if local_bin.is_file() and os.access(local_bin, os.X_OK):
+        return local_bin
+    system_bin = shutil.which("go2rtc")
+    return Path(system_bin) if system_bin else None
+
+
 def start(config=settings, root=ROOT):
     if not config.CAMERA_AUDIO_ENABLED:
         print("Camera audio disabled; skipping go2rtc.")
@@ -37,13 +54,22 @@ def start(config=settings, root=ROOT):
         return 0
 
     directory = root / "camera_test"
-    executable = directory / "go2rtc.exe"
+    executable = _find_executable(directory)
     yaml_path = directory / "go2rtc.yaml"
-    if not executable.is_file() or not yaml_path.is_file():
-        print("WARNING: camera_test/go2rtc.exe or go2rtc.yaml is missing.")
+    if executable is None or not yaml_path.is_file():
+        expected_bin = "camera_test/go2rtc.exe" if _is_windows() else "camera_test/go2rtc"
+        print(f"WARNING: {expected_bin} or camera_test/go2rtc.yaml is missing.")
         return 1
     process = None
     ready = False
+    popen_kwargs = {}
+    if _is_windows():
+        popen_kwargs["creationflags"] = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+    else:
+        popen_kwargs["start_new_session"] = True
     try:
         with (directory / "go2rtc.stdout.log").open("ab") as output, (
             directory / "go2rtc.stderr.log"
@@ -51,8 +77,7 @@ def start(config=settings, root=ROOT):
             process = subprocess.Popen(
                 [str(executable), "-config", str(yaml_path)], cwd=str(directory),
                 stdin=subprocess.DEVNULL, stdout=output, stderr=errors,
-                creationflags=(getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                               | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)),
+                **popen_kwargs,
             )
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:

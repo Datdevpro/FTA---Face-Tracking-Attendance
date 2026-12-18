@@ -125,7 +125,7 @@ async def register_face(
             face_enc = FaceEncoding(
                 employee_id=employee_id,
                 encoding=encoding_bytes,
-                image_path=str(image_path),
+                image_path=image_path.as_posix(),
                 quality_score=face.quality_score,
                 is_primary=is_primary,
             )
@@ -234,9 +234,11 @@ def delete_face_encoding(
 
     employee_id = encoding.employee_id
 
-    # Remove image file
+    # Remove image file (handle Windows-style separators if DB was migrated to Linux)
     if encoding.image_path:
         image_path = Path(encoding.image_path)
+        if not image_path.exists() and "\\" in encoding.image_path:
+            image_path = Path(encoding.image_path.replace("\\", "/"))
         if image_path.exists():
             image_path.unlink()
 

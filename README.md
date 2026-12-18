@@ -102,19 +102,27 @@ Sau khi setup hoàn tất, chạy backend bằng:
 Script Ubuntu mặc định sử dụng CPU. Wheel InsightFace trong `model_wheel` chỉ
 dành cho Windows; trên Ubuntu, InsightFace được build tự động từ PyPI.
 
-#### Jetson Nano bằng Docker
+#### Jetson ARM64 (Jetson Orin Nano Super / Jetson Nano)
 
-Trên Jetson Nano chạy JetPack 4.6.x:
+Trên Jetson chạy Ubuntu/JetPack ARM64 (hỗ trợ linh hoạt CPU hoặc GPU CUDA):
 
 ```bash
 git clone https://github.com/Datdevpro/FTA---Face-Tracking-Attendance.git FTA
 cd FTA
-chmod +x docker-ubuntu/deploy.sh
-./docker-ubuntu/deploy.sh
+bash setup-fta-jetson.sh
+bash start-fta-jetson.sh
 ```
 
-Hướng dẫn camera, lưu trữ, vận hành và giới hạn GPU nằm tại
-[`docker-ubuntu/README.md`](docker-ubuntu/README.md).
+Có thể chọn chế độ suy luận khi cài đặt hoặc khi chạy (`auto`, `cpu`, `gpu`):
+
+```bash
+bash setup-fta-jetson.sh --provider auto   # Mặc định: ưu tiên GPU nếu JetPack 6 + CUDA tương thích, fallback CPU
+bash setup-fta-jetson.sh --provider cpu    # Chỉ dùng CPU
+bash start-fta-jetson.sh --provider cpu    # Hoặc --provider cuda
+```
+
+Hướng dẫn chi tiết cho camera, CPU/GPU, go2rtc ARM64 và vận hành nằm tại
+[`docs/setup-jetson-nano.md`](docs/setup-jetson-nano.md).
 
 ### By-hand Installation
 

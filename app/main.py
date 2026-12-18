@@ -8,6 +8,7 @@ and configures the application lifecycle.
 
 import asyncio
 import logging
+import warnings
 from contextlib import asynccontextmanager
 from contextlib import suppress
 from pathlib import Path
@@ -30,13 +31,6 @@ from app.services.camera_service import CameraService
 from app.services.camera_audio import CameraAudioService
 from app.services import employee_greetings
 
-
-import asyncio
-import logging
-import warnings                          # ← added
-from contextlib import asynccontextmanager
-from contextlib import suppress
-from pathlib import Path
 # Suppress FutureWarnings from insightface's internal utils (third-party, cannot modify)
 warnings.filterwarnings("ignore", message=r".*rcond.*parameter will change.*",
                         category=FutureWarning, module=r"insightface\.utils\.transform")

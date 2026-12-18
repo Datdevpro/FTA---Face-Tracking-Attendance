@@ -116,6 +116,9 @@ def _generate_files(key, voice, text, force=False):
 
 
 async def prepare_existing():
+    if settings.TTS_PROVIDER != "vieneu":
+        logger.info("Skipping VieNeu greeting pre-generation (TTS_PROVIDER=%s)", settings.TTS_PROVIDER)
+        return
     from urllib.request import build_opener, ProxyHandler
     def ready():
         try:

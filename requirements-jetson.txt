@@ -1,5 +1,7 @@
-# Native Linux ARM64, Python 3.10, glibc >= 2.27. CPU inference.
-# faiss 1.11.0.post1 provides a manylinux_2_27 ARM64 wheel for JetPack 4.
+# Native Linux ARM64, Python 3.10, glibc >= 2.27.
+# Base dependencies use CPU onnxruntime; setup-fta-jetson.sh optionally replaces
+# onnxruntime with Jetson JetPack 6 onnxruntime-gpu when --provider auto/gpu is used.
+# faiss 1.11.0.post1 provides a manylinux_2_27 ARM64 wheel for JetPack 4 and JetPack 6.
 fastapi==0.115.12
 uvicorn[standard]==0.34.3
 uvloop==0.21.0

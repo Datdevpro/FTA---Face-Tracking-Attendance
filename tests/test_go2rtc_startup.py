@@ -74,3 +74,41 @@ def test_missing_binary_warns_without_spawning(monkeypatch, tmp_path):
     monkeypatch.setattr(start_go2rtc.subprocess, "Popen", spawn)
     assert start_go2rtc.start(config(), tmp_path) == 1
     spawn.assert_not_called()
+
+
+def test_starts_linux_binary_on_posix(monkeypatch, tmp_path):
+    directory = tmp_path / "camera_test"
+    directory.mkdir()
+    binary = directory / "go2rtc"
+    binary.touch()
+    (directory / "go2rtc.yaml").touch()
+    monkeypatch.setattr(start_go2rtc, "_is_windows", lambda: False)
+    monkeypatch.setattr(start_go2rtc.os, "access", Mock(return_value=True))
+    monkeypatch.setattr(start_go2rtc, "is_ready", Mock(side_effect=[False, True]))
+    process = Mock()
+    process.poll.return_value = None
+    spawn = Mock(return_value=process)
+    monkeypatch.setattr(start_go2rtc.subprocess, "Popen", spawn)
+    monkeypatch.setattr(start_go2rtc.time, "sleep", Mock())
+
+    assert start_go2rtc.start(config(), tmp_path) == 0
+    assert spawn.call_args.args[0] == [str(binary), "-config", str(directory / "go2rtc.yaml")]
+    assert spawn.call_args.kwargs["start_new_session"] is True
+    assert "creationflags" not in spawn.call_args.kwargs
+
+
+def test_posix_falls_back_to_system_path_go2rtc(monkeypatch, tmp_path):
+    directory = tmp_path / "camera_test"
+    directory.mkdir()
+    (directory / "go2rtc.yaml").touch()
+    monkeypatch.setattr(start_go2rtc, "_is_windows", lambda: False)
+    monkeypatch.setattr(start_go2rtc.shutil, "which", Mock(return_value="/usr/local/bin/go2rtc"))
+    monkeypatch.setattr(start_go2rtc, "is_ready", Mock(side_effect=[False, True]))
+    process = Mock()
+    process.poll.return_value = None
+    spawn = Mock(return_value=process)
+    monkeypatch.setattr(start_go2rtc.subprocess, "Popen", spawn)
+    monkeypatch.setattr(start_go2rtc.time, "sleep", Mock())
+
+    assert start_go2rtc.start(config(), tmp_path) == 0
+    assert spawn.call_args.args[0][0].replace("\\", "/") == "/usr/local/bin/go2rtc"
