@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     RTSP_OPEN_TIMEOUT_MS: int = Field(default=5000, gt=0)
     RTSP_READ_TIMEOUT_MS: int = Field(default=5000, gt=0)
     STREAM_PREVIEW_FPS: int = 15
+    STREAM_PREVIEW_MAX_WIDTH: int = Field(default=720, ge=320, le=3840)
+    STREAM_JPEG_QUALITY: int = Field(default=70, ge=30, le=95)
     RECOGNITION_INTERVAL_FRAMES: int = 5
     RECOGNITION_MAX_STALE_MS: int = 1000
 
@@ -69,10 +71,23 @@ class Settings(BaseSettings):
     # --- Face Recognition ---
     FACE_MODEL_NAME: str = "buffalo_l"
     FACE_ONNX_PROVIDER: str = "cuda"
+    FACE_DET_SIZE: int = Field(default=320, ge=160, le=1280)
+    FACE_TRT_FP16: bool = True
+    FACE_TRT_CACHE_DIR: str = "./data/models/trt_cache"
+    FACE_ORT_INTRA_THREADS: int = Field(default=0, ge=0, le=32)
     FACE_DETECTION_THRESHOLD: float = 0.5
     FACE_RECOGNITION_THRESHOLD: float = 0.5
     FACE_MIN_QUALITY: float = 0.3
     FACE_REGISTRATION_COUNT: int = 3
+
+    # --- Face Tracking & Stream Caching ---
+    FACE_TRACKER_ENABLED: bool = True
+    FACE_TRACKER_IOU_THRESHOLD: float = Field(default=0.35, ge=0.05, le=0.95)
+    FACE_TRACKER_MAX_MISSED: int = Field(default=4, ge=0, le=30)
+    FACE_TRACKER_REVERIFY_SECONDS: float = Field(default=3.0, ge=0.0, le=60.0)
+    FACE_TRACKER_UNKNOWN_RETRY_SECONDS: float = Field(default=0.75, ge=0.0, le=10.0)
+    FACE_TRACKER_BBOX_SMOOTHING: float = Field(default=0.65, ge=0.1, le=1.0)
+    EMPLOYEE_CACHE_TTL_SECONDS: float = Field(default=60.0, ge=0.0, le=3600.0)
 
     # --- Attendance ---
     WORK_START_TIME: str = "08:30"
@@ -80,6 +95,8 @@ class Settings(BaseSettings):
     LATE_THRESHOLD_MINUTES: int = 15
     CHECK_OUT_WINDOW_MINUTES: int = 15
     ATTENDANCE_PENDING_STATE_PATH: str = "./data/pending_checkouts.json"
+    ATTENDANCE_CACHE_TTL_SECONDS: float = Field(default=60.0, ge=0.0, le=3600.0)
+    ATTENDANCE_PENDING_WRITE_INTERVAL_SECONDS: float = Field(default=5.0, ge=0.0, le=60.0)
 
     # --- File Storage ---
     FACE_IMAGES_DIR: str = "./data/face_images"

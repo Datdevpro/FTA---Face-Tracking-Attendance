@@ -53,7 +53,11 @@ logger = logging.getLogger(__name__)
 face_service = FaceRecognitionService(
     model_name=settings.FACE_MODEL_NAME,
     models_dir=settings.MODELS_DIR,
+    det_size=settings.FACE_DET_SIZE,
     onnx_provider=settings.FACE_ONNX_PROVIDER,
+    trt_fp16=settings.FACE_TRT_FP16,
+    trt_cache_dir=settings.FACE_TRT_CACHE_DIR,
+    intra_threads=settings.FACE_ORT_INTRA_THREADS,
 )
 face_index = FaceIndexManager(index_dir=settings.FAISS_INDEX_DIR)
 attendance_service = AttendanceService(
@@ -171,6 +175,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await rollover_task
         logger.info("Shutting down...")
+        attendance_service.flush_pending_state()
         await camera_audio_service.close()
         camera_service.stop()
         logger.info("Application shutdown complete")
@@ -294,10 +299,16 @@ def health_check():
         "version": settings.APP_VERSION,
         "face_model_loaded": face_service.is_initialized,
         "face_model_name": face_service.model_name,
+        "face_det_size": face_service.det_size,
+        "face_loaded_modules": face_service.loaded_modules,
         "face_provider_configured": settings.FACE_ONNX_PROVIDER,
         "face_provider_active": face_service.active_provider,
         "face_providers_active": face_service.active_providers,
         "face_using_gpu": face_service.is_using_gpu,
+        "face_using_tensorrt": face_service.is_using_tensorrt,
+        "face_tensorrt_available": face_service.tensorrt_available,
+        "face_provider_warning": face_service.provider_warning,
+        "face_tracker_enabled": settings.FACE_TRACKER_ENABLED,
         "faiss_index_faces": face_index.total_faces,
         "camera_connected": camera_service.is_connected,
     }

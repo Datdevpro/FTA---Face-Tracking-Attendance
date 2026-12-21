@@ -144,7 +144,9 @@
                 const statusEl = document.getElementById('systemStatus');
                 const activeProvider = health.face_provider_active || 'Not initialized';
                 const inferenceBadgeClass = health.face_using_gpu ? 'badge-success' : 'badge-warning';
-                const inferenceLabel = health.face_using_gpu ? 'GPU CUDA' : 'CPU';
+                const inferenceLabel = health.face_using_tensorrt
+                    ? 'GPU TensorRT'
+                    : (health.face_using_gpu ? 'GPU CUDA' : 'CPU');
                 statusEl.innerHTML = `
                     <div style="display: flex; flex-direction: column; gap: var(--space-4);">
                         <div class="flex items-center justify-between">

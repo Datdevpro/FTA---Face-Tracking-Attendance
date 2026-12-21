@@ -47,6 +47,8 @@ def configure(db, employee, template=None, voice=None):
     row.template, row.voice, row.audio_key = template, voice, key
     if changed or not audio_path(key).exists() or not audio_path(key, ".mp3").exists():
         row.status, row.error = "pending", None
+    from app.websocket.camera_stream import invalidate_employee_cache
+    invalidate_employee_cache(employee.id)
     return row
 
 
@@ -90,6 +92,8 @@ async def generate(employee_id, force=False):
             if row and row.audio_key == key:
                 row.status, row.error = state, error
                 db.commit()
+        from app.websocket.camera_stream import invalidate_employee_cache
+        invalidate_employee_cache(employee_id)
 
 
 def _generate_files(key, voice, text, force=False):

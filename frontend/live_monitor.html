@@ -185,10 +185,22 @@
                     const feed = document.getElementById('cameraFeed');
                     feed.src = `data:image/jpeg;base64,${data.frame}`;
 
-                    // Update FPS
-                    const aiTime = data.recognition_time_ms !== null && data.recognition_time_ms !== undefined
-                        ? ` · AI ${data.recognition_time_ms}ms`
-                        : '';
+                    // Update FPS & inference breakdown
+                    let aiTime = '';
+                    if (data.recognition_time_ms !== null && data.recognition_time_ms !== undefined) {
+                        const parts = [];
+                        if (data.detect_time_ms !== null && data.detect_time_ms !== undefined) {
+                            parts.push(`det ${data.detect_time_ms}ms`);
+                        }
+                        if (data.embed_time_ms !== null && data.embed_time_ms !== undefined) {
+                            parts.push(`emb ${data.embed_time_ms}ms`);
+                        }
+                        if (data.embed_skipped > 0) {
+                            parts.push(`skip ${data.embed_skipped}`);
+                        }
+                        const detail = parts.length ? ` (${parts.join(', ')})` : '';
+                        aiTime = ` · AI ${data.recognition_time_ms}ms${detail}`;
+                    }
                     document.getElementById('cameraFps').textContent =
                         `Preview ${data.process_time_ms}ms${aiTime}`;
 

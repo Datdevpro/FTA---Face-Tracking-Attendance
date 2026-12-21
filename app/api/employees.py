@@ -160,6 +160,8 @@ def create_employee(
     greetings.configure(db, employee, template, voice)
     db.commit()
     db.refresh(employee)
+    from app.websocket.camera_stream import invalidate_employee_cache
+    invalidate_employee_cache(employee.id)
     background_tasks.add_task(greetings.generate, employee.id)
 
     return _employee_to_response(employee, db)
@@ -235,6 +237,8 @@ def update_employee(
     greetings.configure(db, employee, template, voice)
     db.commit()
     db.refresh(employee)
+    from app.websocket.camera_stream import invalidate_employee_cache
+    invalidate_employee_cache(employee.id)
     background_tasks.add_task(greetings.generate, employee.id)
 
     return _employee_to_response(employee, db)
@@ -256,6 +260,8 @@ def delete_employee(
 
     employee.is_active = False
     db.commit()
+    from app.websocket.camera_stream import invalidate_employee_cache
+    invalidate_employee_cache(employee_id)
 
     return {"message": f"Employee '{employee.full_name}' deactivated"}
 
@@ -269,6 +275,8 @@ def regenerate_greeting(employee_id: int, background_tasks: BackgroundTasks,
     row = greetings.configure(db, employee)
     row.status, row.error = "pending", None
     db.commit()
+    from app.websocket.camera_stream import invalidate_employee_cache
+    invalidate_employee_cache(employee_id)
     background_tasks.add_task(greetings.generate, employee_id, True)
     return {"status": "pending"}
 

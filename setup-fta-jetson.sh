@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Native ARM64 setup for Jetson Orin Nano Super (JetPack 6.x) & legacy Jetson Nano
-# Usage: bash setup-fta-jetson.sh [--provider auto|cpu|gpu] [--start] [--skip-go2rtc] [--enable-audio]
-# Optional env: FTA_ONNX_PROVIDER=auto|cpu|gpu, FTA_BUILD_JOBS=2, FTA_ORT_GPU_INDEX_URL=..., FTA_ORT_GPU_WHEEL=...
+# Usage: bash setup-fta-jetson.sh [--provider auto|tensorrt|trt|gpu|cuda|cpu] [--start] [--skip-go2rtc] [--enable-audio]
+# Optional env: FTA_ONNX_PROVIDER=auto|tensorrt|gpu|cpu, FTA_BUILD_JOBS=2, FTA_ORT_GPU_INDEX_URL=..., FTA_ORT_GPU_WHEEL=...
 set -Eeuo pipefail
 umask 022
 
@@ -18,10 +18,13 @@ usage() {
 Usage: bash setup-fta-jetson.sh [OPTIONS]
 
 Options:
-  --provider <auto|cpu|gpu|cuda>  Inference runtime mode (default: auto)
-                                  auto: try JetPack 6 GPU (CUDA), fallback to CPU
+  --provider <auto|tensorrt|trt|gpu|cuda|cpu>
+                                  Inference runtime mode (default: auto)
+                                  auto: try JetPack 6 GPU (TensorRT/CUDA), fallback to CPU
+                                  tensorrt/trt: configure TensorRT FP16 (prompts if TensorRT missing)
                                   gpu/cuda: install Jetson onnxruntime-gpu (fallback to CPU with warning if unavailable)
                                   cpu: force CPU-only onnxruntime
+  --tensorrt, --trt               Shorthand for --provider tensorrt
   --cpu                           Shorthand for --provider cpu
   --gpu                           Shorthand for --provider gpu
   --skip-go2rtc                   Skip downloading go2rtc ARM64 binary
@@ -53,8 +56,9 @@ while (( $# > 0 )); do
         --enable-audio) ENABLE_AUDIO=true; shift ;;
         --cpu) REQUESTED_PROVIDER="cpu"; shift ;;
         --gpu|--cuda) REQUESTED_PROVIDER="cuda"; shift ;;
+        --tensorrt|--trt) REQUESTED_PROVIDER="tensorrt"; shift ;;
         --provider)
-            (( $# >= 2 )) || die "--provider requires one of: auto, cpu, gpu, cuda"
+            (( $# >= 2 )) || die "--provider requires one of: auto, tensorrt, trt, gpu, cuda, cpu"
             REQUESTED_PROVIDER="$2"
             shift 2
             ;;
@@ -70,7 +74,8 @@ REQUESTED_PROVIDER="$(printf '%s' "$REQUESTED_PROVIDER" | tr '[:upper:]' '[:lowe
 case "$REQUESTED_PROVIDER" in
     auto|cpu) ;;
     gpu|cuda) REQUESTED_PROVIDER="cuda" ;;
-    *) die "Invalid provider '$REQUESTED_PROVIDER'. Use: auto, cpu, gpu, or cuda." ;;
+    tensorrt|trt) REQUESTED_PROVIDER="tensorrt" ;;
+    *) die "Invalid provider '$REQUESTED_PROVIDER'. Use: auto, tensorrt, trt, gpu, cuda, or cpu." ;;
 esac
 
 [[ "$(uname -s)" == Linux && "$(uname -m)" == aarch64 ]] || die "Run on the Jetson itself: Linux ARM64 (aarch64)."
@@ -126,6 +131,9 @@ fi
 
 if [[ -d /usr/local/cuda/lib64 ]]; then
     export LD_LIBRARY_PATH="/usr/local/cuda/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+if [[ -d /usr/lib/aarch64-linux-gnu ]]; then
+    export LD_LIBRARY_PATH="/usr/lib/aarch64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
 L4T_RELEASE=""
@@ -296,22 +304,50 @@ try_install_jetson_gpu_ort() {
     return 1
 }
 
+TENSORRT_READY=false
 if [[ "$REQUESTED_PROVIDER" == "cpu" ]]; then
     info "Configuring CPU-only ONNX Runtime as requested (--provider cpu)."
     install_cpu_ort
     RESOLVED_PROVIDER="cpu"
 else
     if try_install_jetson_gpu_ort; then
-        if [[ "$REQUESTED_PROVIDER" == "cuda" ]]; then
-            RESOLVED_PROVIDER="cuda"
-        else
-            RESOLVED_PROVIDER="auto"
+        if "$PY" -c 'from app.services.face_recognition import inspect_onnx_providers; info = inspect_onnx_providers(); assert info["has_tensorrt"]' >/dev/null 2>&1; then
+            TENSORRT_READY=true
         fi
-        info "Jetson GPU ONNX Runtime ready (supports both CUDAExecutionProvider and CPUExecutionProvider)."
+
+        if [[ "$REQUESTED_PROVIDER" == "tensorrt" ]]; then
+            if [[ "$TENSORRT_READY" == true ]]; then
+                RESOLVED_PROVIDER="tensorrt"
+                info "Jetson TensorRT FP16 + CUDA ONNX Runtime ready."
+            else
+                if ! RESOLVED_PROVIDER="$("$PY" -m scripts.check_tensorrt --provider tensorrt)"; then
+                    die "Đã hủy cài đặt vì máy chưa có TensorRT."
+                fi
+                RESOLVED_PROVIDER="$(printf '%s' "$RESOLVED_PROVIDER" | tr -d '\r\n')"
+            fi
+        elif [[ "$REQUESTED_PROVIDER" == "cuda" ]]; then
+            RESOLVED_PROVIDER="cuda"
+            info "Jetson GPU ONNX Runtime ready (CUDAExecutionProvider + CPUExecutionProvider)."
+        else
+            if [[ "$TENSORRT_READY" == true ]]; then
+                RESOLVED_PROVIDER="tensorrt"
+                info "Jetson TensorRT FP16 + CUDA ONNX Runtime ready."
+            else
+                RESOLVED_PROVIDER="auto"
+                warn "CUDA GPU sẵn sàng nhưng máy chưa có TensorRT (TensorrtExecutionProvider / libnvinfer). Khi chạy 'bash start-fta-jetson.sh', hệ thống sẽ thông báo và chờ bạn xác nhận."
+            fi
+        fi
     else
-        RESOLVED_PROVIDER="cpu"
-        if [[ "$REQUESTED_PROVIDER" == "cuda" ]]; then
-            warn "Yêu cầu --provider gpu/cuda nhưng không cài được onnxruntime-gpu; FTA đã fallback về CPU để vẫn chạy ổn định."
+        if [[ "$REQUESTED_PROVIDER" == "tensorrt" ]]; then
+            if ! RESOLVED_PROVIDER="$("$PY" -m scripts.check_tensorrt --provider tensorrt)"; then
+                die "Đã hủy cài đặt vì máy chưa có TensorRT."
+            fi
+            RESOLVED_PROVIDER="$(printf '%s' "$RESOLVED_PROVIDER" | tr -d '\r\n')"
+        else
+            RESOLVED_PROVIDER="cpu"
+            if [[ "$REQUESTED_PROVIDER" == "cuda" ]]; then
+                warn "Yêu cầu --provider gpu/cuda nhưng không cài được onnxruntime-gpu; FTA đã fallback về CPU để vẫn chạy ổn định."
+            fi
         fi
     fi
 fi
@@ -452,28 +488,36 @@ info "Checking settings and database connection..."
 "$PY" -c 'from app.config import settings; settings.ensure_directories(); from app.core.database import engine; connection=engine.connect(); connection.close(); print("Database connection OK")'
 "$PY" -m scripts.init_db
 
-info "Preparing InsightFace model (first run needs Internet)..."
+info "Preparing InsightFace model (buffalo_l, detection + recognition only; first run needs Internet)..."
 "$PY" - <<'PY'
 from app.config import settings
 from app.services.face_recognition import FaceRecognitionService
 
 service = FaceRecognitionService(
-    settings.FACE_MODEL_NAME,
-    settings.MODELS_DIR,
+    model_name=settings.FACE_MODEL_NAME,
+    models_dir=settings.MODELS_DIR,
+    det_size=settings.FACE_DET_SIZE,
     onnx_provider=settings.FACE_ONNX_PROVIDER,
+    trt_fp16=settings.FACE_TRT_FP16,
+    trt_cache_dir=settings.FACE_TRT_CACHE_DIR,
+    intra_threads=settings.FACE_ORT_INTRA_THREADS,
 )
 service.initialize()
 assert service.is_initialized, "FaceRecognitionService failed to initialize"
-mode = "GPU" if service.is_using_gpu else "CPU"
-print(f"Face model ready on {mode} (configured={settings.FACE_ONNX_PROVIDER}, active={service.active_provider})")
+mode = "GPU TensorRT" if service.is_using_tensorrt else ("GPU CUDA" if service.is_using_gpu else "CPU")
+print(
+    f"Face model ready on {mode} "
+    f"(model={service.model_name}, modules={service.loaded_modules}, "
+    f"configured={settings.FACE_ONNX_PROVIDER}, active={service.active_provider})"
+)
 PY
 
 chmod +x start-fta-jetson.sh setup-fta-jetson.sh
 
 info "Setup complete. Models loaded successfully; camera and attendance still need a live test."
 printf 'Start:              bash start-fta-jetson.sh\n'
-printf 'Switch CPU/GPU:     bash start-fta-jetson.sh --provider cpu|cuda|auto\n'
-printf 'Configured ONNX:    FACE_ONNX_PROVIDER=%s (GPU runtime installed: %s)\n' "$RESOLVED_PROVIDER" "$GPU_RUNTIME_INSTALLED"
+printf 'Switch runtime:     bash start-fta-jetson.sh --provider tensorrt|cuda|cpu|auto\n'
+printf 'Configured ONNX:    FACE_ONNX_PROVIDER=%s (GPU runtime: %s, TensorRT ready: %s)\n' "$RESOLVED_PROVIDER" "$GPU_RUNTIME_INSTALLED" "$TENSORRT_READY"
 printf 'go2rtc ARM64:       %s\n' "$GO2RTC_STATUS"
 printf 'Config:             %s/.env\n' "$PROJECT_ROOT"
 printf 'Default login:      admin / admin123 (change password on a new database)\n'

@@ -167,6 +167,9 @@ def create_manual_attendance(
             request.app.state.attendance_service.clear_pending_checkout(
                 data.employee_id, data.attendance_date
             )
+        request.app.state.attendance_service.invalidate_cache(
+            data.employee_id, data.attendance_date
+        )
         return _record_to_response(
             existing, db, request.app.state.attendance_service
         )
@@ -189,6 +192,9 @@ def create_manual_attendance(
         request.app.state.attendance_service.clear_pending_checkout(
             data.employee_id, data.attendance_date
         )
+    request.app.state.attendance_service.invalidate_cache(
+        data.employee_id, data.attendance_date
+    )
     return _record_to_response(record, db, request.app.state.attendance_service)
 
 

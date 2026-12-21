@@ -3,9 +3,10 @@
 import json
 import logging
 import threading
+import time as time_module
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -25,7 +26,73 @@ class AttendanceService:
         )
         self._state_lock = threading.RLock()
         self._pending_checkouts: Dict[str, Dict] = {}
+        self._daily_status_cache: Dict[Tuple[str, int], Dict] = {}
+        self._last_saved_recognized_at: Dict[str, datetime] = {}
+        self._pending_dirty: bool = False
         self._load_pending_state()
+
+    def can_skip_db_check(
+        self, employee_id: int, recognized_at: Optional[datetime] = None
+    ) -> bool:
+        """
+        Fast-path check to skip redundant DB queries when an employee's
+        attendance for today is already known not to trigger any event.
+        """
+        ttl = settings.ATTENDANCE_CACHE_TTL_SECONDS
+        if ttl <= 0:
+            return False
+
+        now = recognized_at or datetime.now()
+        key = (now.date().isoformat(), employee_id)
+        with self._state_lock:
+            entry = self._daily_status_cache.get(key)
+        if not entry:
+            return False
+
+        if (time_module.monotonic() - entry["cached_at"]) >= ttl:
+            return False
+
+        if entry["finalized"]:
+            return True
+
+        return not self._is_checkout_window(now)
+
+    def invalidate_cache(
+        self,
+        employee_id: Optional[int] = None,
+        attendance_date: Optional[date] = None,
+    ) -> None:
+        """Clear cached daily attendance status (e.g., after manual edit)."""
+        with self._state_lock:
+            if employee_id is None and attendance_date is None:
+                self._daily_status_cache.clear()
+                return
+            target_date = attendance_date.isoformat() if attendance_date else None
+            stale_keys = [
+                key
+                for key in self._daily_status_cache
+                if (employee_id is None or key[1] == employee_id)
+                and (target_date is None or key[0] == target_date)
+            ]
+            for key in stale_keys:
+                self._daily_status_cache.pop(key, None)
+
+    def _cache_daily_status(
+        self, employee_id: int, attendance_date: date, finalized: bool
+    ) -> None:
+        date_str = attendance_date.isoformat()
+        with self._state_lock:
+            # Prune previous-day entries occasionally to keep cache bounded
+            if len(self._daily_status_cache) > 512:
+                self._daily_status_cache = {
+                    k: v
+                    for k, v in self._daily_status_cache.items()
+                    if k[0] == date_str
+                }
+            self._daily_status_cache[(date_str, employee_id)] = {
+                "finalized": finalized,
+                "cached_at": time_module.monotonic(),
+            }
 
     def process_recognition(
         self,
@@ -63,6 +130,7 @@ class AttendanceService:
             db.add(record)
             db.commit()
             db.refresh(record)
+            self._cache_daily_status(employee_id, now.date(), finalized=False)
             result = self._build_result("CHECK_IN", employee, record, now, confidence)
             self._log_event(result)
             return result
@@ -70,8 +138,10 @@ class AttendanceService:
         # Existing records are ignored during the workday. A finalized checkout,
         # including one entered manually, must never be overwritten by camera events.
         if record.check_out_time is not None:
+            self._cache_daily_status(employee_id, now.date(), finalized=True)
             return None
 
+        self._cache_daily_status(employee_id, now.date(), finalized=False)
         if not self._is_checkout_window(now):
             return None
 
@@ -100,8 +170,18 @@ class AttendanceService:
     def clear_pending_checkout(self, employee_id: int, attendance_date: date) -> None:
         key = self._pending_key(employee_id, attendance_date)
         with self._state_lock:
-            if self._pending_checkouts.pop(key, None) is not None:
+            removed = self._pending_checkouts.pop(key, None) is not None
+            self._last_saved_recognized_at.pop(key, None)
+            if removed or self._pending_dirty:
                 self._save_pending_state()
+                self._pending_dirty = False
+
+    def flush_pending_state(self) -> None:
+        """Persist any throttled pending checkout updates to disk."""
+        with self._state_lock:
+            if self._pending_dirty:
+                self._save_pending_state()
+                self._pending_dirty = False
 
     def finalize_pending_checkouts(
         self, db: Session, before_date: Optional[date] = None
@@ -149,7 +229,9 @@ class AttendanceService:
         with self._state_lock:
             for key in finalized_keys:
                 self._pending_checkouts.pop(key, None)
+                self._last_saved_recognized_at.pop(key, None)
             self._save_pending_state()
+            self._pending_dirty = False
 
         if finalized_count:
             logger.info("Finalized %d pending attendance checkouts", finalized_count)
@@ -191,11 +273,22 @@ class AttendanceService:
             "confidence": float(confidence),
             "snapshot_path": snapshot_path,
         }
+        key = self._pending_key(employee_id, attendance_date)
+        write_interval = settings.ATTENDANCE_PENDING_WRITE_INTERVAL_SECONDS
         with self._state_lock:
-            self._pending_checkouts[
-                self._pending_key(employee_id, attendance_date)
-            ] = candidate
-            self._save_pending_state()
+            self._pending_checkouts[key] = candidate
+            last_saved = self._last_saved_recognized_at.get(key)
+            should_persist = (
+                write_interval <= 0
+                or last_saved is None
+                or abs((recognized_at - last_saved).total_seconds()) >= write_interval
+            )
+            if should_persist:
+                self._save_pending_state()
+                self._last_saved_recognized_at[key] = recognized_at
+                self._pending_dirty = False
+            else:
+                self._pending_dirty = True
 
     def _load_pending_state(self) -> None:
         if not self.pending_state_path.is_file():

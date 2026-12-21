@@ -1,7 +1,7 @@
 # Cài và chạy FTA trực tiếp trên Jetson ARM64 (Orin Nano Super / Jetson Nano)
 
 Quy trình này chạy trực tiếp bằng Python virtualenv trên Jetson ARM64, không dùng Docker.
-Script hỗ trợ **Jetson Orin Nano Super Dev Kit (JetPack 6.x / Ubuntu 22.04 / CUDA 12.6)** lẫn các máy Jetson ARM64 chạy Debian/Ubuntu (glibc >= 2.27), cho phép chuyển linh hoạt giữa **GPU (CUDA)** và **CPU**.
+Script hỗ trợ **Jetson Orin Nano Super Dev Kit (JetPack 6.x / Ubuntu 22.04 / CUDA 12.6)** lẫn các máy Jetson ARM64 chạy Debian/Ubuntu (glibc >= 2.27), cho phép chuyển linh hoạt giữa **TensorRT FP16**, **GPU (CUDA)** và **CPU** trong khi giữ nguyên model `buffalo_l` (tương thích hoàn toàn với dữ liệu khuôn mặt đã đăng ký).
 
 Giai đoạn hiện tại tập trung vào **nhận diện khuôn mặt và chấm công**: mặc định script tắt phát âm thanh qua loa camera (`CAMERA_AUDIO_ENABLED=false`) và bỏ qua VieNeu (`TTS_PROVIDER=edge`), đồng thời cài sẵn `ffmpeg` và thử tải sẵn `go2rtc` ARM64 để thuận tiện bật loa camera ở giai đoạn sau.
 
@@ -62,12 +62,15 @@ Các tùy chọn bổ sung:
 bash start-fta-jetson.sh
 
 # Ghi đè nhanh chế độ suy luận cho lần chạy hiện tại mà không cần sửa .env
-bash start-fta-jetson.sh --provider cuda   # hoặc --gpu
-bash start-fta-jetson.sh --provider cpu    # hoặc --cpu
+bash start-fta-jetson.sh --provider tensorrt  # hoặc --trt (FP16 + engine cache trên đĩa)
+bash start-fta-jetson.sh --provider cuda      # hoặc --gpu
+bash start-fta-jetson.sh --provider cpu       # hoặc --cpu
 bash start-fta-jetson.sh --provider auto
 ```
 
-> Lưu ý: Để chạy chế độ `cuda`/`gpu`, môi trường `.venv-jetson` cần đã cài `onnxruntime-gpu` (bằng `bash setup-fta-jetson.sh --provider auto` hoặc `--provider gpu`). Khi đã cài `onnxruntime-gpu`, cả `CUDAExecutionProvider` và `CPUExecutionProvider` đều có sẵn nên bạn có thể chuyển qua lại giữa CPU và GPU ngay lúc khởi động.
+> **Kiểm tra TensorRT tương tác:** Khi chạy chế độ `tensorrt` hoặc `auto` mà máy chưa có TensorRT (`TensorrtExecutionProvider` / `libnvinfer`), `start-fta-jetson.sh` sẽ hiển thị thông báo chi tiết và **dừng chờ bạn chọn** tiếp tục bằng GPU CUDA, CPU hay hủy để cài TensorRT trước. Khi chạy dạng dịch vụ nền không có terminal, dùng thêm `--non-interactive` cùng `--provider cuda` hoặc `--provider cpu`.
+
+> Lưu ý: Để chạy chế độ `tensorrt` hoặc `cuda`/`gpu`, môi trường `.venv-jetson` cần đã cài `onnxruntime-gpu` (bằng `bash setup-fta-jetson.sh --provider auto` hoặc `--provider gpu`). Khi đã cài `onnxruntime-gpu`, cả `CUDAExecutionProvider` và `CPUExecutionProvider` (và `TensorrtExecutionProvider` nếu đã cài JetPack TensorRT) đều có sẵn nên bạn có thể chuyển đổi ngay lúc khởi động.
 
 Truy cập `http://IP_JETSON:1900` từ máy cùng mạng (`hostname -I` để xem IP). Tài khoản mặc định khi database mới là `admin` / `admin123`. Nhấn `Ctrl+C` để dừng server.
 
@@ -95,8 +98,17 @@ RECOGNITION_INTERVAL_FRAMES=5
 RECOGNITION_MAX_STALE_MS=1500
 
 FACE_MODEL_NAME=buffalo_l
-# Linh hoạt: auto, cuda (GPU) hoặc cpu
+# Linh hoạt: tensorrt (FP16), cuda (GPU), auto hoặc cpu
 FACE_ONNX_PROVIDER=auto
+FACE_DET_SIZE=320
+FACE_TRT_FP16=true
+FACE_TRT_CACHE_DIR=./data/models/trt_cache
+
+# Theo dõi khuôn mặt nhẹ (bỏ qua ArcFace lặp lại với track đã nhận diện)
+FACE_TRACKER_ENABLED=true
+FACE_TRACKER_REVERIFY_SECONDS=3.0
+FACE_TRACKER_UNKNOWN_RETRY_SECONDS=0.75
+STREAM_PREVIEW_MAX_WIDTH=720
 
 # Giai đoạn 1: chỉ nhận diện & chấm công (tắt loa camera và VieNeu)
 CAMERA_AUDIO_ENABLED=false

@@ -6,7 +6,7 @@ import logging
 import sys
 import threading
 import time
-from typing import Optional
+from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -50,6 +50,7 @@ class CameraService:
         self._starting = False
         self._last_frame_time = 0.0
         self._frame_count = 0
+        self._frame_seq = 0
 
     def start(self):
         """Start the camera capture thread without blocking on device connection."""
@@ -81,20 +82,33 @@ class CameraService:
             self._disconnect()
             self._starting = False
             self._frame_count = 0
+            self._frame_seq = 0
             self._last_frame_time = 0.0
             logger.info("Camera stopped")
 
+    def get_latest_frame(self, copy: bool = False) -> Tuple[int, Optional[np.ndarray]]:
+        """
+        Return (frame_seq, frame) for the latest captured frame.
+
+        Because `_capture_loop` replaces `self._frame` with a new numpy buffer
+        from `cv2.VideoCapture.read()` rather than mutating in place, callers
+        that treat the frame as read-only can pass `copy=False` to avoid
+        redundant full-frame memory copies.
+        """
+        with self._lock:
+            if self._frame is None:
+                return self._frame_seq, None
+            return self._frame_seq, (self._frame.copy() if copy else self._frame)
+
     def get_frame(self) -> Optional[np.ndarray]:
         """
-        Get the latest captured frame (thread-safe).
+        Get the latest captured frame (thread-safe copy).
 
         Returns:
             BGR image as numpy array, or None if no frame available.
         """
-        with self._lock:
-            if self._frame is None:
-                return None
-            return self._frame.copy()
+        _, frame = self.get_latest_frame(copy=True)
+        return frame
 
     def capture_single_frame(self) -> Optional[np.ndarray]:
         """
@@ -194,6 +208,7 @@ class CameraService:
                 if ret:
                     with self._lock:
                         self._frame = frame
+                        self._frame_seq += 1
                     self._last_frame_time = time.time()
                     self._frame_count += 1
                 else:
